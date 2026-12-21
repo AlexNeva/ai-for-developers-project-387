@@ -83,6 +83,10 @@ The implementation commit references the ticket it closes, e.g. `feat: book a fr
 
 ## Agent skills
 
+### GitHub Actions agent
+
+`.github/workflows/opencode.yml` runs OpenCode CLI (`@opencode/cli@2.5.1`, model `opencode/kimi-k3`) on `issue_comment`/`pull_request_review_comment` when a trusted member's comment contains `/oc` or `/opencode`. Runner skills come from `npx skills add mattpocock/skills --global` plus the committed `.agents/skills`; comments/issues go through `GITHUB_TOKEN`, branches/PRs through the `AGENT_GITHUB_TOKEN` secret. Details: `README.md` → «Агент в GitHub Actions».
+
 ### Issue tracker
 
 Issues live in GitHub Issues (`AlexNeva/ai-for-developers-project-387`, via the `gh` CLI). See `docs/agents/issue-tracker.md`.
