@@ -99,7 +99,11 @@ opencode mcp list
 - **Модель:** `opencode/kimi-k3` (флаг `--model` в шаге `Run OpenCode`). Ключ провайдера хранится в секрете `OPENCODE_API_KEY`.
 - **Права:** задание получает `contents: read`, `issues: write`, `pull-requests: write`. Комментарии и issue агент публикует через `GITHUB_TOKEN` (события от него не запускают новые воркфлоу); ветки и PR — через fine-grained токен из секрета `AGENT_GITHUB_TOKEN` с правами только на Contents и Pull requests, поэтому на PR агента запускаются CI и авторевью.
 - **Ограничения:** у задания `timeout-minutes: 12`, `concurrency` ограничивает параллельные запуски по номеру issue/PR; интерактивные вопросы агента запрещены (`OPENCODE_CONFIG_CONTENT`), файловые инструменты ограничены репозиторием правилом `external_directory` в `opencode.json` (разрешён `~/.agents/skills/*`).
-- **Скиллы:** на раннере ставятся скиллы первого проекта (`npx skills add mattpocock/skills --global`) в `~/.agents/skills`; проектные скиллы лежат в `.agents/skills`, настройки трекера — в `docs/agents/`.
+- **Скиллы:** на раннере ставятся скиллы первого проекта (`npx skills add mattpocock/skills --global`) в `~/.agents/skills`; проектные скиллы лежат в `.agents/skills` — среди них `tdd`, `code-review`, `diagnosing-bugs`, `research`, `pr`, `report`, `domain-modeling`, `triage`, `wayfinder` и другие. Настройки трекера и доменной документации — в `docs/agents/`.
+- **Трекер задач:** issues и спеки живут в GitHub Issues этого репозитория (`AlexNeva/ai-for-developers-project-387`); все операции агент выполняет через `gh` CLI — создание и чтение issue, комментарии, метки, подзадачи (sub-issues) и блокировки (см. `docs/agents/issue-tracker.md`).
+- **Метки триажа:** `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix` — соответствие каноническим ролям скиллов задано в `docs/agents/triage-labels.md`.
+- **Доменная документация:** перед работой агент читает `GLOSSARY.md` в корне и ADR из `docs/adr/`, называет концепции терминами глоссария и явно помечает противоречия существующим ADR (см. `docs/agents/domain.md`).
+- **Проверки:** перед пушем агент прогоняет `mise run check` (OpenAPI freshness, линтеры, типы, тесты и smoke backend) — ту же команду выполняют CI (`.github/workflows/check.yml`) и hk-хук pre-push.
 - **Результаты:** ответ агента появляется комментарием в том же issue/PR, история прогонов — во вкладке **Actions** репозитория (воркфлоу `opencode`).
 
 ## Разработка
