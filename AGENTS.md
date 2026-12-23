@@ -11,6 +11,7 @@ mise trust && mise install   # postinstall also installs deps + hk git hooks (CI
 mise run check               # api:check → lint → typecheck → smoke (both test suites + live GET / check); same in CI and hk pre-push
 mise run install             # bun (backend) + pnpm (frontend) deps from lockfiles, frozen
 mise run lint|typecheck|test|format        # :backend / :frontend variants exist for each
+mise run test:e2e            # Playwright browser tests (needs `pnpm --dir frontend exec playwright install chromium` once)
 mise run api:gen             # export backend/openapi.json, then generate frontend/src/api/generated
 mise run api:check           # api:gen + git diff --exit-code on backend/openapi.json and frontend/src/api/generated
 ```
@@ -54,6 +55,7 @@ Generation is one-way: backend Elysia → `backend/openapi.json` → `frontend/s
 - Backend tests are HTTP-level through `createApp` + `app.handle(...)` with injected config, fixed/mutable `Clock`, and temp SQLite; use `backend/src/testHarness.ts` (`createTestApp`, `request`, `postJson`, `createEventType`, `getSlots`, `seedBooking`, `workingHours`, `parseError`, `cleanupTempDirs`). Direct SQLite connections are allowed for DB trigger/seed and lock tests. Expected fixed `now` is `2026-12-16T09:55:00.000Z`.
 - Frontend tests render via `renderTestApp()` from `frontend/src/test/renderApp.tsx`: it uses `createQueryClient({ retry: false })` so tests mirror production `staleTime: 30s` without retrying failures, provides a memory router, and returns `{ router, queryClient }`. Mock network with `mockFetch` from `frontend/src/test/fetchMock.ts` (recorded requests, `jsonResponse`); `test/setup.ts` resolves relative request URLs so `baseUrl: ""` works under Node's `Request`.
 - Backend daemon smoke uses `GET /`; frontend build typechecks via `tsc -b`.
+- Browser E2E tests (Playwright) live in `frontend/e2e/` with `frontend/playwright.config.ts`; they are not part of `mise run check`. Run `mise run test:e2e` (builds the frontend, then starts the backend in production mode on port 3100 serving `frontend/dist`, with a fresh `backend/data/e2e.sqlite` and all-week 08:00–22:00 working hours so tomorrow always has slots). Traces are always recorded to `frontend/test-results/` (gitignored). The `e2e.yml` workflow runs them on every `pull_request` against the exact PR head SHA and uploads traces + `e2e-run-info.txt` (SHA + result) as an artifact — verify the artifact SHA matches the current PR head before merging.
 
 ## Layout / entrypoints
 

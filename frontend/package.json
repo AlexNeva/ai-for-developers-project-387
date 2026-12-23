@@ -6,11 +6,12 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "biome lint src vite.config.ts vitest.config.ts openapi-ts.config.ts",
-    "format": "biome format --write src vite.config.ts vitest.config.ts openapi-ts.config.ts",
-    "check": "biome check src vite.config.ts vitest.config.ts openapi-ts.config.ts",
+    "lint": "biome lint src e2e vite.config.ts vitest.config.ts openapi-ts.config.ts playwright.config.ts",
+    "format": "biome format --write src e2e vite.config.ts vitest.config.ts openapi-ts.config.ts playwright.config.ts",
+    "check": "biome check src e2e vite.config.ts vitest.config.ts openapi-ts.config.ts playwright.config.ts",
     "test": "vitest",
     "test:run": "vitest run",
+    "test:e2e": "playwright test",
     "test:coverage": "vitest run --coverage",
     "preview": "vite preview",
     "api:gen": "openapi-ts"
@@ -35,6 +36,7 @@
     "@babel/core": "^7.29.13",
     "@biomejs/biome": "^2.6.11",
     "@hey-api/openapi-ts": "0.99.0",
+    "@playwright/test": "^1.66.1",
     "@rolldown/plugin-babel": "^0.3.1",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",

@@ -34,6 +34,12 @@ export function BookingConfirmation({
           <dd>{booking.guestName}</dd>
           <dt className="text-muted-foreground">Email</dt>
           <dd>{booking.guestEmail}</dd>
+          {booking.guestNote ? (
+            <>
+              <dt className="text-muted-foreground">Заметка</dt>
+              <dd>{booking.guestNote}</dd>
+            </>
+          ) : null}
           <dt className="text-muted-foreground">ID бронирования</dt>
           <dd>{booking.id}</dd>
         </dl>
