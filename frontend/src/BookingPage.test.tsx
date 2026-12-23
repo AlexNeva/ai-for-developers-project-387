@@ -407,7 +407,9 @@ describe("/book/$eventTypeId", () => {
       endAt: "2026-12-16T10:30:00.000Z",
       guestName: "Иван Петров",
       guestEmail: "ivan@example.com",
-      guestNote: "Обсудим проект",
+      // The response value intentionally differs from the typed note so the
+      // test proves the confirmation renders the server-returned text.
+      guestNote: "Обсудим запуск проекта",
       createdAt: "2026-12-16T09:55:00.000Z",
     };
     const { requests } = mockBookingApi({
@@ -434,6 +436,9 @@ describe("/book/$eventTypeId", () => {
       await screen.findByRole("heading", { name: "Вы записаны!" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Звонок 30 минут")).toBeInTheDocument();
+    expect(screen.getByText("Заметка")).toBeInTheDocument();
+    expect(screen.getByText("Обсудим запуск проекта")).toBeInTheDocument();
+    expect(screen.queryByText("Обсудим проект")).not.toBeInTheDocument();
     expect(screen.getByText("16 декабря 2026")).toBeInTheDocument();
     expect(screen.getByText("13:00")).toBeInTheDocument();
     expect(screen.getByText("Иван Петров")).toBeInTheDocument();
@@ -457,6 +462,51 @@ describe("/book/$eventTypeId", () => {
       guestEmail: "ivan@example.com",
       guestNote: "Обсудим проект",
     });
+  });
+
+  it("shows the unchanged confirmation without a note item when the booking has no note", async () => {
+    const booking = {
+      id: "9c1a1111-2222-4333-8444-555555555555",
+      eventTypeId: EVENT_TYPE.id,
+      startAt: "2026-12-16T10:00:00.000Z",
+      endAt: "2026-12-16T10:30:00.000Z",
+      guestName: "Иван Петров",
+      guestEmail: "ivan@example.com",
+      guestNote: null,
+      createdAt: "2026-12-16T09:55:00.000Z",
+    };
+    const { requests } = mockBookingApi({
+      booking: () => jsonResponse(booking, 201),
+    });
+    const user = userEvent.setup();
+    await renderBooking();
+    await chooseSlotAndFillForm(user, { note: "" });
+
+    await user.click(
+      screen.getByRole("button", { name: "Подтвердить бронирование" }),
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: "Вы записаны!" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Звонок 30 минут")).toBeInTheDocument();
+    expect(screen.getByText("16 декабря 2026")).toBeInTheDocument();
+    expect(screen.getByText("13:00")).toBeInTheDocument();
+    expect(screen.getByText("Иван Петров")).toBeInTheDocument();
+    expect(screen.getByText("ivan@example.com")).toBeInTheDocument();
+    expect(screen.getByText(booking.id)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Время указано в часовом поясе Хоста: Europe/Moscow (UTC+3)",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Заметка")).not.toBeInTheDocument();
+    expect(
+      requests.filter(
+        (request) =>
+          request.method === "POST" && request.path === "/api/bookings",
+      ),
+    ).toHaveLength(1);
   });
 
   it("shows field-level validation errors from the API without creating a booking", async () => {
@@ -575,6 +625,106 @@ describe("/book/$eventTypeId", () => {
           request.method === "POST" && request.path === "/api/bookings",
       ),
     ).toHaveLength(1);
+  });
+
+  it("keeps the note through a slot conflict and shows it after an explicit resubmit on a new slot", async () => {
+    let conflict = false;
+    const occupiedStartAt = "2026-12-16T10:00:00.000Z";
+    const { requests } = mockBookingApi({
+      slots: (_request, { from }) => {
+        const date = from ?? HOST_TODAY;
+        const all = slotsByDate[date] ?? [];
+        return jsonResponse({
+          timezone: TIMEZONE,
+          slots: conflict
+            ? all.filter((slot) => slot.startAt !== occupiedStartAt)
+            : all,
+        });
+      },
+      booking: (_request, body) => {
+        if (!conflict) {
+          conflict = true;
+          return jsonResponse(
+            {
+              error: {
+                code: "SLOT_CONFLICT",
+                message: "Это время уже занято. Выберите другой слот.",
+              },
+            },
+            409,
+          );
+        }
+        return jsonResponse(
+          {
+            id: "9c1a1111-2222-4333-8444-555555555555",
+            eventTypeId: EVENT_TYPE.id,
+            startAt: body.startAt,
+            endAt: "2026-12-16T15:00:00.000Z",
+            guestName: body.guestName,
+            guestEmail: body.guestEmail,
+            guestNote: body.guestNote,
+            createdAt: "2026-12-16T09:55:00.000Z",
+          },
+          201,
+        );
+      },
+    });
+    const user = userEvent.setup();
+    await renderBooking();
+    await chooseSlotAndFillForm(user);
+
+    await user.click(
+      screen.getByRole("button", { name: "Подтвердить бронирование" }),
+    );
+
+    expect(
+      await screen.findByText("Это время уже занято. Выберите другой слот."),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", { name: "13:00" }),
+      ).not.toBeInTheDocument();
+    });
+    expect(screen.queryByText("Вы записаны!")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Имя")).toHaveValue("Иван Петров");
+    expect(screen.getByLabelText("Email")).toHaveValue("ivan@example.com");
+    expect(screen.getByLabelText("Заметка")).toHaveValue("Обсудим проект");
+    const bookingRequests = () =>
+      requests.filter(
+        (request) =>
+          request.method === "POST" && request.path === "/api/bookings",
+      );
+    expect(bookingRequests()).toHaveLength(1);
+
+    await user.click(screen.getByRole("button", { name: "17:30" }));
+    await user.click(
+      screen.getByRole("button", { name: "Подтвердить бронирование" }),
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: "Вы записаны!" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Звонок 30 минут")).toBeInTheDocument();
+    expect(screen.getByText("Заметка")).toBeInTheDocument();
+    expect(screen.getByText("Обсудим проект")).toBeInTheDocument();
+    expect(screen.getByText("16 декабря 2026")).toBeInTheDocument();
+    expect(screen.getByText("17:30")).toBeInTheDocument();
+    expect(screen.getByText("Иван Петров")).toBeInTheDocument();
+    expect(screen.getByText("ivan@example.com")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Время указано в часовом поясе Хоста: Europe/Moscow (UTC+3)",
+      ),
+    ).toBeInTheDocument();
+
+    expect(bookingRequests()).toHaveLength(2);
+    expect(JSON.parse(bookingRequests()[1]?.body ?? "{}")).toEqual({
+      eventTypeId: EVENT_TYPE.id,
+      startAt: "2026-12-16T14:30:00.000Z",
+      guestName: "Иван Петров",
+      guestEmail: "ivan@example.com",
+      guestNote: "Обсудим проект",
+    });
   });
 
   it("shows the 503 storage busy message without a confirmation", async () => {
