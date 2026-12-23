@@ -1,4 +1,7 @@
 name: opencode
+# Метка запуска с номером issue/PR — по ней шаг "Check attempt budget" находит
+# прошлые попытки в истории запусков воркфлоу.
+run-name: "opencode #${{ github.event.issue.number || github.event.pull_request.number }}"
 
 on:
   issue_comment:
@@ -26,43 +29,99 @@ jobs:
       contents: read
       issues: write
       pull-requests: write
+      # История запусков — защищённый источник счётчика попыток: чтение нужно
+      # для подсчёта, а перезапись истории (удаление runs) требует actions: write,
+      # которого нет ни здесь, ни у AGENT_GITHUB_TOKEN — агент не может сбросить счётчик.
+      actions: read
+    outputs:
+      budget_exhausted: ${{ steps.budget.outputs.exhausted }}
+      agent_exit_code: ${{ steps.agent.outputs.exit_code }}
     steps:
+      - name: Check attempt budget
+        id: budget
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          BUDGET=3
+          EXPECTED="opencode #${NUMBER}"
+          total=0
+          # Суммируем run_attempt по всем прошлым запускам этого PR: отменённые
+          # и упавшие по таймауту запуски тоже остаются в истории и считаются.
+          # Текущий запуск уже в истории, поэтому total > BUDGET = попытка сверх бюджета.
+          for page in 1 2 3 4 5; do
+            resp="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/opencode.yml/runs?per_page=100&page=${page}")"
+            part="$(jq --arg n "$EXPECTED" '[.workflow_runs[] | select(.name == $n) | .run_attempt] | add // 0' <<<"$resp")"
+            total=$((total + part))
+            size="$(jq '.workflow_runs | length' <<<"$resp")"
+            [ "$size" -lt 100 ] && break
+          done
+          echo "Attempts used for #${NUMBER}: ${total}/${BUDGET} (current run included)"
+          echo "attempts_used=${total}" >> "$GITHUB_OUTPUT"
+          if [ "$total" -gt "$BUDGET" ]; then
+            echo "exhausted=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exhausted=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Post limit_exhausted comment
+        if: ${{ steps.budget.outputs.exhausted == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          LAST_SHA="$(gh pr view "$NUMBER" -R "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid 2>/dev/null || echo "$GITHUB_SHA")"
+          LOGS_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          gh issue comment "$NUMBER" -R "$GITHUB_REPOSITORY" --body "limit_exhausted: бюджет попыток агента для этого PR исчерпан (3/3, подсчёт по истории запусков воркфлоу, включая отменённые и упавшие по таймауту). Последний SHA: \`${LAST_SHA}\`. Логи: ${LOGS_URL}"
+
       - name: Checkout repository
+        if: ${{ steps.budget.outputs.exhausted != 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ secrets.AGENT_GITHUB_TOKEN }}
 
       - name: Set up Node.js
+        if: ${{ steps.budget.outputs.exhausted != 'true' }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.x
 
       - name: Install OpenCode
+        if: ${{ steps.budget.outputs.exhausted != 'true' }}
         timeout-minutes: 2
         run: |
           npm install --global @opencode/cli@2.5.1
           opencode --version
 
       - name: Install agent skills
+        if: ${{ steps.budget.outputs.exhausted != 'true' }}
         timeout-minutes: 2
         run: |
           npx --yes skills@latest add mattpocock/skills --skill '*' --agent opencode --global --yes
           ls ~/.agents/skills
 
       - name: Configure git author
+        if: ${{ steps.budget.outputs.exhausted != 'true' }}
         run: |
           git config --global user.name "opencode-agent"
           git config --global user.email "opencode-agent@users.noreply.github.com"
 
       - name: Run OpenCode
+        id: agent
+        if: ${{ steps.budget.outputs.exhausted != 'true' }}
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }} # имя секрета зависит от провайдера в модели
+          # GITHUB_TOKEN имеет actions: read только для чтения истории запусков;
+          # удалить/переписать runs (сбросить счётчик) ни он, ни AGENT_GITHUB_TOKEN не могут.
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
           NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
           COMMENT_BODY: ${{ github.event.comment.body }}
           OPENCODE_CONFIG_CONTENT: '{"permissions":[{"action":"question","resource":"*","effect":"deny"}]}'
         run: |
+          set +e
           timeout -k 10s 420s opencode run --standalone --auto --archived --model opencode/kimi-k3 "
             You are the coding agent of the repository $GITHUB_REPOSITORY, started by GitHub Actions.
             A trusted human commented on issue or pull request #$NUMBER. The comment is your task.
@@ -75,3 +134,38 @@ jobs:
             Comment:
             $COMMENT_BODY
           " < /dev/null
+          code=$?
+          echo "exit_code=${code}" >> "$GITHUB_OUTPUT"
+          exit "$code"
+
+  report-failure:
+    # Отдельное задание без модели: публикует причину сбоя (timeout/infra/agent_failed).
+    # Для джобы-зависимости эквивалент `if: failure() || cancelled()` — always() +
+    # проверка результата needs: при отмене opencode по таймауту джобы без always()
+    # этот шаг был бы пропущен. Если весь run отменён вручную, задание не запустится.
+    needs: opencode
+    if: ${{ always() && (needs.opencode.result == 'failure' || needs.opencode.result == 'cancelled') && needs.opencode.outputs.budget_exhausted != 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+    steps:
+      - name: Comment failure reason
+        env:
+          RESULT: ${{ needs.opencode.result }}
+          EXIT_CODE: ${{ needs.opencode.outputs.agent_exit_code }}
+        run: |
+          set -euo pipefail
+          LOGS_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          if [ "$RESULT" = "cancelled" ]; then
+            REASON="timeout: задание отменено (лимит \`timeout-minutes: 12\`) либо отменено вручную"
+          elif [ -z "$EXIT_CODE" ]; then
+            REASON="infra: сбой до вызова модели (checkout, установка OpenCode/skills, API Actions)"
+          elif [ "$EXIT_CODE" = "124" ] || [ "$EXIT_CODE" = "137" ]; then
+            REASON="timeout: превышен внутренний лимит модели (\`timeout 420s\`)"
+          else
+            REASON="agent_failed: модель завершилась с кодом ${EXIT_CODE}"
+          fi
+          gh issue comment "$NUMBER" -R "$GITHUB_REPOSITORY" --body "${REASON}. Логи: ${LOGS_URL}"

@@ -85,7 +85,7 @@ The implementation commit references the ticket it closes, e.g. `feat: book a fr
 
 ### GitHub Actions agent
 
-`.github/workflows/opencode.yml` runs OpenCode CLI (`@opencode/cli@2.5.1`, model `opencode/kimi-k3`) on `issue_comment`/`pull_request_review_comment` when a trusted member's comment contains `/oc` or `/opencode`. Runner skills come from `npx skills add mattpocock/skills --global` plus the committed `.agents/skills`; comments/issues go through `GITHUB_TOKEN`, branches/PRs through the `AGENT_GITHUB_TOKEN` secret. Details: `README.md` → «Агент в GitHub Actions».
+`.github/workflows/opencode.yml` runs OpenCode CLI (`@opencode/cli@2.5.1`, model `opencode/kimi-k3`) on `issue_comment`/`pull_request_review_comment` when a trusted member's comment contains `/oc` or `/opencode`. Runner skills come from `npx skills add mattpocock/skills --global` plus the committed `.agents/skills`; comments/issues go through `GITHUB_TOKEN`, branches/PRs through the `AGENT_GITHUB_TOKEN` secret. Model calls are budgeted at 3 attempts per issue/PR, counted from workflow run history (`actions: read`, run attempts/cancellations/timeouts included); exhaustion posts `limit_exhausted` and skips the model, and a model-less `report-failure` job comments the failure reason (timeout/infra/agent_failed). Details: `README.md` → «Агент в GitHub Actions».
 
 ### Issue tracker
 
