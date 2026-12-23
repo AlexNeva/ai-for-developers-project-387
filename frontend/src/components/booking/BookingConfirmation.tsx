@@ -24,6 +24,12 @@ export function BookingConfirmation({
         <dl className="mx-auto mt-6 grid max-w-md grid-cols-[auto_1fr] gap-x-4 gap-y-3 text-left">
           <dt className="text-muted-foreground">Тип события</dt>
           <dd>{eventType.title}</dd>
+          {booking.guestNote ? (
+            <>
+              <dt className="text-muted-foreground">Заметка</dt>
+              <dd>{booking.guestNote}</dd>
+            </>
+          ) : null}
           <dt className="text-muted-foreground">Дата и время</dt>
           <dd>
             <span>{formatHostDateFromInstant(booking.startAt, timezone)}</span>

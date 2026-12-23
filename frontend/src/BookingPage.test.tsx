@@ -407,7 +407,9 @@ describe("/book/$eventTypeId", () => {
       endAt: "2026-12-16T10:30:00.000Z",
       guestName: "Иван Петров",
       guestEmail: "ivan@example.com",
-      guestNote: "Обсудим проект",
+      // The response value intentionally differs from the typed note so the
+      // test proves the confirmation renders the server-returned text.
+      guestNote: "Обсудим запуск проекта",
       createdAt: "2026-12-16T09:55:00.000Z",
     };
     const { requests } = mockBookingApi({
@@ -434,6 +436,9 @@ describe("/book/$eventTypeId", () => {
       await screen.findByRole("heading", { name: "Вы записаны!" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Звонок 30 минут")).toBeInTheDocument();
+    expect(screen.getByText("Заметка")).toBeInTheDocument();
+    expect(screen.getByText("Обсудим запуск проекта")).toBeInTheDocument();
+    expect(screen.queryByText("Обсудим проект")).not.toBeInTheDocument();
     expect(screen.getByText("16 декабря 2026")).toBeInTheDocument();
     expect(screen.getByText("13:00")).toBeInTheDocument();
     expect(screen.getByText("Иван Петров")).toBeInTheDocument();
@@ -457,6 +462,51 @@ describe("/book/$eventTypeId", () => {
       guestEmail: "ivan@example.com",
       guestNote: "Обсудим проект",
     });
+  });
+
+  it("shows the unchanged confirmation without a note item when the booking has no note", async () => {
+    const booking = {
+      id: "9c1a1111-2222-4333-8444-555555555555",
+      eventTypeId: EVENT_TYPE.id,
+      startAt: "2026-12-16T10:00:00.000Z",
+      endAt: "2026-12-16T10:30:00.000Z",
+      guestName: "Иван Петров",
+      guestEmail: "ivan@example.com",
+      guestNote: null,
+      createdAt: "2026-12-16T09:55:00.000Z",
+    };
+    const { requests } = mockBookingApi({
+      booking: () => jsonResponse(booking, 201),
+    });
+    const user = userEvent.setup();
+    await renderBooking();
+    await chooseSlotAndFillForm(user, { note: "" });
+
+    await user.click(
+      screen.getByRole("button", { name: "Подтвердить бронирование" }),
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: "Вы записаны!" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Звонок 30 минут")).toBeInTheDocument();
+    expect(screen.getByText("16 декабря 2026")).toBeInTheDocument();
+    expect(screen.getByText("13:00")).toBeInTheDocument();
+    expect(screen.getByText("Иван Петров")).toBeInTheDocument();
+    expect(screen.getByText("ivan@example.com")).toBeInTheDocument();
+    expect(screen.getByText(booking.id)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Время указано в часовом поясе Хоста: Europe/Moscow (UTC+3)",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Заметка")).not.toBeInTheDocument();
+    expect(
+      requests.filter(
+        (request) =>
+          request.method === "POST" && request.path === "/api/bookings",
+      ),
+    ).toHaveLength(1);
   });
 
   it("shows field-level validation errors from the API without creating a booking", async () => {
