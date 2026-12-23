@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.1.0](https://github.com/AlexNeva/ai-for-developers-project-387/compare/v1.0.0...v1.1.0) (2026-12-23)
+
+
+### Features
+
+* **dev:** add scheduled opencode audit workflow ([8180b5d](https://github.com/AlexNeva/ai-for-developers-project-387/commit/8180b5db79455e8d044bca7cf06d75279f3d6bd0))
+* **frontend:** show guest note in booking confirmation ([#6](https://github.com/AlexNeva/ai-for-developers-project-387/issues/6)) ([b009e76](https://github.com/AlexNeva/ai-for-developers-project-387/commit/b009e76e84d4dd4099ce3717c5334defe96cb92b))
+* **frontend:** заметка Гостя в подтверждении Бронирования ([#5](https://github.com/AlexNeva/ai-for-developers-project-387/issues/5), [#6](https://github.com/AlexNeva/ai-for-developers-project-387/issues/6), [#7](https://github.com/AlexNeva/ai-for-developers-project-387/issues/7)) ([4155c5f](https://github.com/AlexNeva/ai-for-developers-project-387/commit/4155c5fb57b99ccfaa6da73496b771c4734d64ed))
+* import callMe MVP from project-386 ([18175cd](https://github.com/AlexNeva/ai-for-developers-project-387/commit/18175cd327210cd4942d68e1bb4532522c8361bc))
+
 ## 1.0.0 (2026-12-16)
 
 
