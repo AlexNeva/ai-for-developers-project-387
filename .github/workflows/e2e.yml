@@ -1,0 +1,75 @@
+name: e2e
+
+# Browser verification (Playwright) of the booking flow, run against the exact
+# PR head commit — not the ephemeral merge commit — so the uploaded artifact
+# always matches a commit that can be compared with the current PR head.
+#
+# Before merging: download the artifact of the latest run, open the traces
+# (`pnpm exec playwright show-trace <trace.zip>` or https://trace.playwright.dev)
+# and check e2e-run-info.txt — its `sha` must equal the current PR head
+# (`gh pr view <N> --json headRefOid`). After new pushes the check must be
+# repeated: an older artifact only proves an older version of the PR.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  playwright:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Test the PR head commit itself, not the auto-generated merge ref.
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Record checked-out SHA
+        run: |
+          sha="$(git rev-parse HEAD)"
+          echo "Checked-out HEAD: $sha"
+          echo "PR head:          ${{ github.event.pull_request.head.sha }}"
+          test "$sha" = "${{ github.event.pull_request.head.sha }}"
+          {
+            echo "sha=$sha"
+            echo "pull_request=${{ github.event.pull_request.number }}"
+            echo "run_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } > e2e-run-info.txt
+
+      - name: Install mise and tools
+        uses: jdx/mise-action@v5
+        with:
+          install: false
+          cache: true
+
+      - name: Install tools (locked) and project dependencies
+        run: |
+          mise trust
+          mise install --locked
+
+      - name: Build frontend
+        run: mise run build
+
+      - name: Install Playwright browser
+        run: pnpm --dir frontend exec playwright install --with-deps chromium
+
+      - name: Run Playwright browser tests
+        id: e2e
+        run: pnpm --dir frontend exec playwright test
+
+      - name: Record test result
+        if: always()
+        run: echo "result=${{ steps.e2e.outcome }}" >> e2e-run-info.txt
+
+      - name: Upload Playwright artifact (traces + run info)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-pr${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          path: |
+            e2e-run-info.txt
+            frontend/test-results/
+            frontend/playwright-report/
+          if-no-files-found: warn

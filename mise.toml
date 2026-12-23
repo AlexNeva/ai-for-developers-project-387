@@ -37,7 +37,7 @@ run = "biome check src"
 [tasks."lint:frontend"]
 description = "Biome check (lint + format) for frontend"
 dir = "frontend"
-run = "biome check src vite.config.ts vitest.config.ts openapi-ts.config.ts"
+run = "biome check src e2e vite.config.ts vitest.config.ts openapi-ts.config.ts playwright.config.ts"
 
 [tasks.lint]
 description = "Biome check for backend and frontend"
@@ -51,7 +51,7 @@ run = "biome check --write src"
 [tasks."format:frontend"]
 description = "Apply Biome fixes/formatting in frontend (write mode)"
 dir = "frontend"
-run = "biome check --write src vite.config.ts vitest.config.ts openapi-ts.config.ts"
+run = "biome check --write src e2e vite.config.ts vitest.config.ts openapi-ts.config.ts playwright.config.ts"
 
 [tasks.format]
 description = "Apply Biome fixes/formatting in backend and frontend (write mode)"
@@ -113,6 +113,14 @@ run = "pnpm test:run"
 [tasks.test]
 description = "Run backend and frontend test suites"
 depends = ["test:backend", "test:frontend"]
+
+[tasks."test:e2e"]
+description = "Browser E2E tests (Playwright): builds the frontend, starts the backend in production mode, runs booking scenarios with traces"
+dir = "frontend"
+run = """
+pnpm build
+pnpm exec playwright test
+"""
 
 # --- Build / dev (foreground) ----------------------------------------------
 
