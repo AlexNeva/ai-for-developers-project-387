@@ -1,0 +1,93 @@
+name: opencode-audit
+
+# Еженедельный аудит TODO, FIXME и HACK в коде. Работает, только когда в
+# репозитории задан список AGENT_USERS, поэтому в форке без настройки
+# задание пропускается.
+on:
+  schedule:
+    - cron: '17 9 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: opencode-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: vars.AGENT_USERS != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+
+      - name: Install OpenCode
+        timeout-minutes: 2
+        # CLI агента это инструмент раннера, а не зависимость приложения,
+        # поэтому он ставится глобально с закреплённой версией, как в уроках.
+        run: |
+          npm install --global @opencode/cli@2.5.1 # jactionlint ignore=adhoc-packages
+          opencode --version
+
+      - name: Run OpenCode
+        timeout-minutes: 7
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OPENCODE_CONFIG_CONTENT: '{"permissions":[{"action":"question","resource":"*","effect":"deny"}]}'
+        run: |
+          opencode run --standalone --auto --archived --model opencode/deepseek-v4.1-flash "
+            Review the codebase for TODO, FIXME, and HACK comments.
+            Keep one journal issue titled 'opencode-audit log': find it with
+            gh issue list --search 'opencode-audit log in:title' --state open,
+            create it if missing, and append a summary of this run as a comment.
+            Before opening a task for a finding, search open and closed issues
+            for the same file and comment text. Open an issue only for a new
+            or changed finding; mention repeated findings in the journal
+            comment instead. Each new issue must include evidence (file, line,
+            comment text), a proposed action and a link to this run, $RUN_URL.
+            Do not create branches, commits or PRs.
+            Use gh to search, create and comment on issues.
+          " < /dev/null
+
+  report-failure:
+    # Отдельное задание без модели: пишет причину сбоя в журнал аудита, чтобы
+    # падение (таймаут, инфраструктура, ошибка CLI) не осталось тихим.
+    needs: audit
+    if: ${{ always() && (needs.audit.result == 'failure' || needs.audit.result == 'cancelled') }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Comment failure in audit log
+        env:
+          RESULT: ${{ needs.audit.result }}
+        run: |
+          set -euo pipefail
+          LOGS_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          if [ "$RESULT" = "cancelled" ]; then
+            REASON="timeout: запуск отменён (лимит \`timeout-minutes: 15\`) или отменён вручную"
+          else
+            REASON="agent_failed: шаг аудита завершился с ошибкой до публикации журнала"
+          fi
+          BODY="⚠️ ${REASON}. Логи: ${LOGS_URL}"
+          NUMBER="$(gh issue list --search "opencode-audit log in:title" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$NUMBER" ]; then
+            gh issue comment "$NUMBER" --body "$BODY"
+          else
+            gh issue create --title "opencode-audit log" --body "$BODY"
+          fi
